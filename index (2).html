@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>风控鹰眼：多Agent协同反洗钱监测系统</title>
+    
+    <!-- 引入 Tailwind CSS (样式) -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- 引入 React 和 Recharts (核心库) -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    <script src="https://unpkg.com/babel-standalone@6/babel.min.js"></script>
+    <script src="https://unpkg.com/recharts/umd/Recharts.js"></script>
+
+    <!-- 自定义样式配置 -->
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        'hawkeye-dark': '#0f172a',
+                        'hawkeye-panel': '#1e293b',
+                        'hawkeye-blue': '#3b82f6',
+                    },
+                    fontFamily: {
+                        mono: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', "Liberation Mono", "Courier New", 'monospace'],
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body { background-color: #0f172a; color: #e2e8f0; }
+        /* 自定义滚动条 */
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: #1e293b; }
+        ::-webkit-scrollbar-thumb { background: #475569; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #64748b; }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useMemo } = React;
+        const { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } = Recharts;
+
+        // --- 1. 图标组件 (SVG) ---
+        const Icon = ({ name, color = "currentColor", size = 20 }) => {
+            const icons = {
+                eye: <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>,
+                activity: <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>,
+                shield: <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>,
+                brain: <path d="M9.5 2A2.5 2.5 0 0 1 12 4.5v15a2.5 2.5 0 0 1-4.96.44 2.5 2.5 0 0 1-2.96-3.08 3 3 0 0 1-.34-5.58 2.5 2.5 0 0 1 1.32-4.24 2.5 2.5 0 0 1 1.98-3A2.5 2.5 0 0 1 9.5 2Z"/><path d="M14.5 2A2.5 2.5 0 0 0 12 4.5v15a2.5 2.5 0 0 0 4.96.44 2.5 2.5 0 0 0 2.96-3.08 3 3 0 0 0 .34-5.58 2.5 2.5 0 0 0-1.32-4.24 2.5 2.5 0 0 0-1.98-3A2.5 2.5 0 0 0 14.5 2Z"/>,
+                share: <circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/>,
+                search: <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>,
+                bell: <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>,
+                lock: <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+            };
+            return (
+                <svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    {icons[name] || icons.activity}
+                </svg>
+            );
+        };
+
+        // --- 2. 主应用组件 ---
+        const App = () => {
+            // 模拟图表数据
+            const [chartData, setChartData] = useState([
+                { time: '09:00', social: 40, risk: 24 },
+                { time: '10:00', social: 30, risk: 18 },
+                { time: '11:00', social: 85, risk: 70 },
+                { time: '12:00', social: 50, risk: 45 },
+                { time: '13:00', social: 90, risk: 88 },
+                { time: '14:00', social: 60, risk: 50 },
+            ]);
+
+            // 模拟日志流
+            const [logs, setLogs] = useState([
+                { id: 1, agent: '系统内核', msg: '五大 Agent 初始化完成，等待信号输入...', time: '10:00:00', color: 'text-blue-400' }
+            ]);
+
+            // 模拟后台 Python Agent 运行逻辑 (前端模拟)
+            useEffect(() => {
+                const agents = [
+                    { name: 'Agent 1 (采集)', action: '捕获到疑似黑话: "USDT线下", "跑分"', type: 'blue' },
+                    { name: 'Agent 1 (采集)', action: '检测到跨平台资金拆分流动', type: 'blue' },
+                    { name: 'Agent 2 (预测)', action: '神经符号模型评分: 0.89 (High)', type: 'red' },
+                    { name: 'Agent 2 (预测)', action: '规则触发: 短时高频小额转账', type: 'red' },
+                    { name: 'Agent 3 (博弈)', action: '对抗推演: 发现新型"电商退款"伪装', type: 'orange' },
+                    { name: 'Agent 4 (反馈)', action: '闭环优化: 更新特征库权重', type: 'purple' },
+                    { name: 'Agent 5 (可视)', action: '证据链生成完毕，哈希已上链', type: 'green' },
+                ];
+
+                const interval = setInterval(() => {
+                    const randomAgent = agents[Math.floor(Math.random() * agents.length)];
+                    const now = new Date();
+                    const timeStr = `${now.getHours().toString().padStart(2,'0')}:${now.getMinutes().toString().padStart(2,'0')}:${now.getSeconds().toString().padStart(2,'0')}`;
+                    
+                    const newLog = {
+                        id: Date.now(),
+                        agent: randomAgent.name,
+                        msg: randomAgent.action,
+                        time: timeStr,
+                        color: randomAgent.type === 'red' ? 'text-red-400' : 
+                               randomAgent.type === 'green' ? 'text-green-400' : 
+                               randomAgent.type === 'orange' ? 'text-orange-400' : 
+                               randomAgent.type === 'purple' ? 'text-purple-400' : 'text-blue-400'
+                    };
+
+                    setLogs(prev => [newLog, ...prev].slice(0, 8)); // 只保留最新的8条
+
+                    // 随机波动图表
+                    setChartData(prev => {
+                        const newPoint = {
+                            time: timeStr.substring(0, 5),
+                            social: Math.floor(Math.random() * 60) + 30,
+                            risk: Math.floor(Math.random() * 80) + 10
+                        };
+                        return [...prev.slice(1), newPoint];
+                    });
+
+                }, 2500); // 每2.5秒更新一次
+
+                return () => clearInterval(interval);
+            }, []);
+
+            return (
+                <div className="flex h-screen font-sans overflow-hidden selection:bg-blue-500 selection:text-white">
+                    
+                    {/* --- 左侧导航栏 --- */}
+                    <div className="w-64 bg-hawkeye-panel border-r border-slate-700 flex flex-col p-4 z-20 shadow-2xl">
+                        <div className="flex items-center space-x-3 mb-10 px-2">
+                            <div className="w-10 h-10 bg-gradient-to-br from-blue-600 to-indigo-700 rounded-lg flex items-center justify-center shadow-lg shadow-blue-500/30">
+                                <Icon name="eye" color="white" size={24}/>
+                            </div>
+                            <div>
+                                <h1 className="font-bold text-lg text-white tracking-wide">风控鹰眼</h1>
+                                <p className="text-[10px] text-blue-400 uppercase tracking-wider">AML System v1.0</p>
+                            </div>
+                        </div>
+                        
+                        <nav className="space-y-2">
+                            {['实时态势感知', '风险账户画像', '多智能体博弈', '资金链路拓扑', '司法证据链'].map((item, i) => (
+                                <div key={i} className={`group flex items-center space-x-3 px-4 py-3 rounded-lg cursor-pointer transition-all duration-200 ${i===0 ? 'bg-blue-600 text-white shadow-lg shadow-blue-900/50' : 'text-slate-400 hover:bg-slate-800 hover:text-white'}`}>
+                                    <Icon name={i===0?'activity':i===1?'shield':i===2?'brain':i===3?'share':'lock'} size={18} />
+                                    <span className="text-sm font-medium">{item}</span>
+                                    {i===0 && <span className="ml-auto w-2 h-2 bg-green-400 rounded-full animate-pulse"></span>}
+                                </div>
+                            ))}
+                        </nav>
+
+                        <div className="mt-auto bg-slate-900/50 rounded-xl p-4 border border-slate-800">
+                            <div className="flex items-center space-x-3">
+                                <div className="w-8 h-8 rounded-full bg-slate-700 flex items-center justify-center text-xs font-bold text-slate-300">孙</div>
+                                <div>
+                                    <p className="text-xs text-slate-400">管理员</p>
+                                    <p className="text-sm font-bold text-white">孙千越</p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* --- 主内容区 --- */}
+                    <div className="flex-1 flex flex-col relative">
+                        {/* 背景光效 */}
+                        <div className="absolute top-0 left-0 w-full h-full bg-[url('data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMjAiIGhlaWdodD0iMjAiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PGNpcmNsZSBjeD0iMSIgY3k9IjEiIHI9IjEiIGZpbGw9InJnYmEoNTks 130, 246, 0.05)Ii8+PC9zdmc+')] opacity-20 pointer-events-none"></div>
+                        
+                        {/* 顶部 Header */}
+                        <header className="h-16 border-b border-slate-700 flex items-center justify-between px-8 bg-hawkeye-panel/80 backdrop-blur-md z-10">
+                            <div className="flex items-center bg-slate-900/80 rounded-lg px-4 py-2 w-96 border border-slate-700 focus-within:border-blue-500 transition-colors">
+                                <Icon name="search" color="#64748b" size={16}/>
+                                <input type="text" placeholder="输入账户ID / 交易哈希 / 黑话关键词..." className="bg-transparent border-none outline-none text-sm ml-3 text-slate-200 w-full placeholder-slate-600"/>
+                            </div>
+                            <div className="flex items-center space-x-6">
+                                <div className="flex items-center space-x-2 px-3 py-1 bg-blue-500/10 border border-blue-500/20 rounded-full">
+                                    <span className="w-2 h-2 bg-blue-500 rounded-full"></span>
+                                    <span className="text-xs text-blue-400 font-medium">东北财经大学节点 Online</span>
+                                </div>
+                                <Icon name="bell" color="#94a3b8" size={20} />
+                            </div>
+                        </header>
+
+                        {/* 仪表盘内容 */}
+                        <main className="flex-1 p-8 overflow-y-auto space-y-6">
+                            
+                            {/* 1. 顶部数据卡片 */}
+                            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+                                {[
+                                    {title: "今日扫描信号", val: "1,284,032", sub: "+12.5% 同比增长", col: "blue", icon: "activity"},
+                                    {title: "高危预警拦截", val: "42", sub: "涉及金额 ¥450万", col: "red", icon: "shield"},
+                                    {title: "关联账户图谱", val: "8,920", sub: "新增节点 124 个", col: "purple", icon: "share"},
+                                    {title: "Agent 协作效率", val: "98.4%", sub: "平均响应 < 20ms", col: "green", icon: "brain"}
+                                ].map((card, idx) => (
+                                    <div key={idx} className="bg-hawkeye-panel rounded-xl p-5 border border-slate-700 hover:border-blue-500/50 transition-all shadow-lg">
+                                        <div className="flex justify-between items-start">
+                                            <div>
+                                                <p className="text-slate-400 text-sm font-medium">{card.title}</p>
+                                                <h3 className="text-2xl font-bold text-white mt-1">{card.val}</h3>
+                                                <p className={`text-xs mt-2 ${card.col === 'red' ? 'text-red-400' : card.col === 'green' ? 'text-emerald-400' : 'text-blue-400'}`}>{card.sub}</p>
+                                            </div>
+                                            <div className="p-2 bg-slate-800 rounded-lg">
+                                                <Icon name={card.icon} color={card.col === 'red' ? '#f87171' : '#60a5fa'} size={20}/>
+                                            </div>
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+
+                            {/* 2. 核心图表与画像 */}
+                            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 h-96">
+                                {/* 左侧：趋势图 */}
+                                <div className="lg:col-span-2 bg-hawkeye-panel rounded-xl border border-slate-700 p-5 flex flex-col shadow-lg">
+                                    <div className="flex justify-between items-center mb-4">
+                                        <h3 className="font-bold text-white flex items-center space-x-2">
+                                            <Icon name="activity" size={18} color="#3b82f6"/>
+                                            <span>社交-资金双向流动监测</span>
+                                        </h3>
+                                        <div className="flex space-x-4 text-xs">
+                                            <span className="flex items-center text-slate-400"><span className="w-2 h-2 bg-blue-500 rounded-full mr-2"></span>社交热度</span>
+                                            <span className="flex items-center text-slate-400"><span className="w-2 h-2 bg-red-500 rounded-full mr-2"></span>资金风险</span>
+                                        </div>
+                                    </div>
+                                    <div className="flex-1 w-full h-full">
+                                        <ResponsiveContainer width="100%" height="100%">
+                                            <AreaChart data={chartData}>
+                                                <defs>
+                                                    <linearGradient id="colorSocial" x1="0" y1="0" x2="0" y2="1">
+                                                        <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.3}/>
+                                                        <stop offset="95%" stopColor="#3b82f6" stopOpacity={0}/>
+                                                    </linearGradient>
+                                                    <linearGradient id="colorRisk" x1="0" y1="0" x2="0" y2="1">
+                                                        <stop offset="5%" stopColor="#ef4444" stopOpacity={0.3}/>
+                                                        <stop offset="95%" stopColor="#ef4444" stopOpacity={0}/>
+                                                    </linearGradient>
+                                                </defs>
+                                                <CartesianGrid strokeDasharray="3 3" stroke="#334155" vertical={false} />
+                                                <XAxis dataKey="time" stroke="#94a3b8" fontSize={12} tickLine={false} axisLine={false} />
+                                                <YAxis stroke="#94a3b8" fontSize={12} tickLine={false} axisLine={false} />
+                                                <Tooltip contentStyle={{backgroundColor: '#1e293b', borderColor: '#475569', color: '#fff', borderRadius: '8px'}} itemStyle={{color: '#fff'}} />
+                                                <Area type="monotone" dataKey="social" stroke="#3b82f6" strokeWidth={2} fillOpacity={1} fill="url(#colorSocial)" />
+                                                <Area type="monotone" dataKey="risk" stroke="#ef4444" strokeWidth={2} fillOpacity={1} fill="url(#colorRisk)" />
+                                            </AreaChart>
+                                        </ResponsiveContainer>
+                                    </div>
+                                </div>
+
+                                {/* 右侧：高危画像 */}
+                                <div className="bg-hawkeye-panel rounded-xl border border-slate-700 p-6 relative overflow-hidden flex flex-col justify-between shadow-lg">
+                                    <div className="absolute top-0 right-0 bg-red-500/20 text-red-400 text-xs font-bold px-3 py-1 rounded-bl-lg border-l border-b border-red-500/30">HIGH RISK DETECTED</div>
+                                    
+                                    <div>
+                                        <div className="flex items-center space-x-4 mb-6">
+                                            <div className="w-16 h-16 rounded-full bg-gradient-to-b from-red-500 to-orange-600 flex items-center justify-center text-2xl font-bold text-white border-4 border-hawkeye-panel shadow-xl relative">
+                                                92
+                                                <span className="absolute -bottom-1 -right-1 w-4 h-4 bg-red-500 border-2 border-hawkeye-panel rounded-full animate-ping"></span>
+                                            </div>
+                                            <div>
+                                                <p className="text-slate-500 text-xs uppercase tracking-wider">Target ID</p>
+                                                <p className="text-xl font-mono text-white tracking-widest">u_882931</p>
+                                            </div>
+                                        </div>
+
+                                        <div className="space-y-3">
+                                            <div className="bg-slate-800/50 p-3 rounded-lg border border-slate-700">
+                                                <p className="text-xs text-slate-500 mb-1">捕获黑话 (NLP)</p>
+                                                <div className="flex flex-wrap gap-2">
+                                                    <span className="px-2 py-0.5 bg-red-500/10 text-red-400 text-xs rounded border border-red-500/20">USDT</span>
+                                                    <span className="px-2 py-0.5 bg-red-500/10 text-red-400 text-xs rounded border border-red-500/20">跑分</span>
+                                                    <span className="px-2 py-0.5 bg-red-500/10 text-red-400 text-xs rounded border border-red-500/20">卡接回U</span>
+                                                </div>
+                                            </div>
+                                            <div className="flex justify-between items-center bg-slate-800/50 p-3 rounded-lg border border-slate-700">
+                                                <span className="text-xs text-slate-500">团伙层级</span>
+                                                <span className="text-sm text-white font-bold">Level 3 (核心骨干)</span>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <button className="w-full bg-red-600 hover:bg-red-700 text-white py-2.5 rounded-lg text-sm font-medium transition-all flex items-center justify-center space-x-2 shadow-lg shadow-red-600/20 active:scale-95">
+                                        <Icon name="lock" size={16}/>
+                                        <span>生成司法证据链 (Agent 5)</span>
+                                    </button>
+                                </div>
+                            </div>
+
+                            {/* 3. 底部日志区 */}
+                            <div className="bg-hawkeye-panel rounded-xl border border-slate-700 p-5 shadow-lg">
+                                <h3 className="font-bold text-white mb-3 flex items-center space-x-2">
+                                    <Icon name="brain" size={18} color="#4ade80"/>
+                                    <span>多 Agent 协同工作日志 (Real-time Log)</span>
+                                </h3>
+                                <div className="bg-black/40 rounded-lg p-4 h-40 overflow-y-auto border border-slate-800/50 font-mono text-xs space-y-2">
+                                    {logs.map((log) => (
+                                        <div key={log.id} className="flex items-start space-x-3 border-b border-slate-800/30 pb-1 last:border-0 animate-[fadeIn_0.3s_ease-in-out]">
+                                            <span className="text-slate-500 min-w-[60px]">[{log.time}]</span>
+                                            <span className={`font-bold min-w-[100px] ${log.color}`}>{log.agent}:</span>
+                                            <span className="text-slate-300">{log.msg}</span>
+                                        </div>
+                                    ))}
+                                    <div className="flex items-center space-x-2 text-blue-500 animate-pulse mt-2">
+                                        <span>_</span>
+                                        <span>System Monitoring...</span>
+                                    </div>
+                                </div>
+                            </div>
+
+                        </main>
+                    </div>
+                </div>
+            );
+        };
+
+        // 渲染 React 应用
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
